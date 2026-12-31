@@ -21,41 +21,38 @@ canvas{display:block}
 </div>
 <script>
 const scene=new THREE.Scene();
-// 8. Brouillard volumétrique (brume dorée)
 scene.fog=new THREE.FogExp2(0xe8845a,0.0075);
 const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,600);
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=THREE.PCFSoftShadowMap; // 6. Ombres douces
-renderer.toneMapping=THREE.ACESFilmicToneMapping; // 12. Tone mapping
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.3;
 document.body.appendChild(renderer.domElement);
 
-// 5. Ciel HDRI simulé + soleil bas
 const ciel=new THREE.Mesh(new THREE.SphereGeometry(400,24,16),new THREE.ShaderMaterial({
 side:THREE.BackSide,depthWrite:false,
 vertexShader:"varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
 fragmentShader:"varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=mix(vec3(1.,.42,.15),vec3(1.,.68,.35),smoothstep(-.02,.22,h));c=mix(c,vec3(.22,.38,.78),smoothstep(.22,.7,h));gl_FragColor=vec4(c,1.);}"}));
 scene.add(ciel);
-function halo(x,y,z,s,couleur,op){ // 12. Bloom simulé
-const m=new THREE.Mesh(new THREE.PlaneGeometry(s,s),new THREE.MeshBasicMaterial({
-map:texHalo(),color:couleur,transparent:true,opacity:op,depthWrite:false,blending:THREE.AdditiveBlending}));
-m.position.set(x,y,z);scene.add(m);return m;}
 let _halo;function texHalo(){if(_halo)return _halo;
 const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
 const gr=g.createRadialGradient(64,64,2,64,64,64);
 gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(1,'rgba(255,255,255,0)');
 g.fillStyle=gr;g.fillRect(0,0,128,128);return _halo=new THREE.CanvasTexture(c);}
-const soleilHalo=halo(-60,26,-260,150,0xffb050,.95);
+const soleilHalo=new THREE.Mesh(new THREE.PlaneGeometry(150,150),new THREE.MeshBasicMaterial({
+map:texHalo(),color:0xffb050,transparent:true,opacity:.95,depthWrite:false,blending:THREE.AdditiveBlending}));
+soleilHalo.position.set(-60,26,-260);scene.add(soleilHalo);
 scene.add(new THREE.HemisphereLight(0xffc08a,0x4a2c18,.9));
 const soleil=new THREE.DirectionalLight(0xff9a45,1.5);
 soleil.position.set(-45,26,-60);soleil.castShadow=true;
 soleil.shadow.mapSize.set(2048,2048);
-Object.assign(soleil.shadow.camera,{left:-45,right:45,top:45,bottom:-45,far:220});
+soleil.shadow.camera.left=-45;soleil.shadow.camera.right=45;
+soleil.shadow.camera.top=45;soleil.shadow.camera.bottom=-45;
+soleil.shadow.camera.far=220;
 scene.add(soleil);scene.add(soleil.target);
 
-// 1+2+3. Textures procédurales : couleur, relief (bump), rugosité
 function toile(n,fn){const c=document.createElement('canvas');c.width=c.height=n;fn(c.getContext('2d'),n);
 const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t;}
 function grain(g,n,nb,cols,t){for(let i=0;i<nb;i++){g.fillStyle=cols[i%cols.length];
@@ -68,32 +65,30 @@ for(let j=0;j<5;j++){x+=(Math.random()-.5)*50;y+=(Math.random()-.5)*50;g.lineTo(
 bitume.repeat.set(2,40);
 const relief=toile(256,(g,n)=>{g.fillStyle='#808080';g.fillRect(0,0,n,n);
 grain(g,n,4000,['#555','#aaa','#666','#999'],6);});relief.repeat.set(2,40);
-const rugueux=toile(256,(g,n)=>{g.fillStyle='#3a3a3a';g.fillRect(0,0,n,n); // mouillé = sombre = brillant
-for(let i=0;i<26;i++){g.fillStyle='rgba(200,200,200,.55)';g.beginPath(); // plaques sèches mates
+const rugueux=toile(256,(g,n)=>{g.fillStyle='#3a3a3a';g.fillRect(0,0,n,n);
+for(let i=0;i<26;i++){g.fillStyle='rgba(200,200,200,.55)';g.beginPath();
 g.ellipse(Math.random()*n,Math.random()*n,14+Math.random()*30,8+Math.random()*16,Math.random(),0,7);g.fill();}});
 rugueux.repeat.set(2,40);
 
-// Route mouillée semi-transparente : le reflet vit dessous (7)
 const route=new THREE.Mesh(new THREE.PlaneGeometry(13,420),new THREE.MeshStandardMaterial({
 map:bitume,bumpMap:relief,bumpScale:.06,roughnessMap:rugueux,roughness:1,metalness:.35,
 transparent:true,opacity:.82}));
 route.rotation.x=-Math.PI/2;route.position.z=-160;route.receiveShadow=true;scene.add(route);
 const sol=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({color:0x8a5c33,roughness:1}));
 sol.rotation.x=-Math.PI/2;sol.position.y=-.05;sol.receiveShadow=true;scene.add(sol);
+const traits=[];
 for(let i=0;i<46;i++){const t=new THREE.Mesh(new THREE.PlaneGeometry(.35,3),
 new THREE.MeshBasicMaterial({color:0xf7ead0}));t.rotation.x=-Math.PI/2;
-t.position.set(0,.02,14-i*9);scene.add(t);}
+t.position.set(0,.02,14-i*9);scene.add(t);traits.push(t);}
 
-// 1. Collines par bruit procédural, base au sol
 function colline(x,z,r,h){const geo=new THREE.ConeGeometry(r,h,26,5),p=geo.attributes.position;
 for(let i=0;i<p.count;i++){const y=p.getY(i);
 p.setX(i,p.getX(i)*(1+Math.sin(y*2.1+x)*.14));p.setZ(i,p.getZ(i)*(1+Math.cos(y*1.7+z)*.14));}
 geo.computeVertexNormals();
 const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x6d7a3a,roughness:1,bumpMap:relief,bumpScale:.4}));
 m.position.set(x,h/2-.2,z);scene.add(m);return m;}
-const collines=[colline(-85,-190,80,42),colline(95,-230,95,52),colline(-40,-300,120,60),colline(70,-330,130,66)];
+colline(-85,-190,80,42);colline(95,-230,95,52);colline(-40,-300,120,60);colline(70,-330,130,66);
 
-// Décor recyclé : immeubles, étals, palmiers, poteaux
 const decor=[];
 function boite(w,h,l,c,x,y,z,parent,brillant){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),
 new THREE.MeshStandardMaterial({color:c,roughness:brillant?.18:.88,metalness:brillant?.7:.05}));
@@ -114,7 +109,6 @@ new THREE.MeshStandardMaterial({color:[0xff4444,0xffaa00,0x2288ff][Math.floor(Ma
 p.position.y=2.8;p.castShadow=true;g.add(p);
 g.position.set(x,0,z);scene.add(g);decor.push(g);}
 function palmier(x,z){const g=new THREE.Group();
-// 4. Occlusion ambiante simulée sous l'arbre
 const ao=new THREE.Mesh(new THREE.CircleGeometry(2.6,18),
 new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.32,depthWrite:false}));
 ao.rotation.x=-Math.PI/2;ao.position.y=.03;g.add(ao);
@@ -127,47 +121,49 @@ const a=j/8*Math.PI*2;f.position.set(Math.cos(a)*1.7+.7,6.4,Math.sin(a)*1.7);
 f.rotation.set(-Math.sin(a)*1.25,0,Math.cos(a)*1.25);f.castShadow=true;g.add(f);}
 g.position.set(x,0,z);scene.add(g);decor.push(g);}
 function poteau(x,z){const g=new THREE.Group();
-boite(.25,7.5,.25,0x4a3categorized=0,0,0,0,g);}
+boite(.25,7.5,.25,0x4a3520,0,3.75,0,g);
+boite(2.2,.18,.18,0x4a3520,0,7.1,0,g);
+[-0.95,0,0.95].forEach(dx=>{
+const fil=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,15,5),
+new THREE.MeshBasicMaterial({color:0x1a1a1a}));
+fil.rotation.x=Math.PI/2;fil.position.set(dx,7.25,0);g.add(fil);});
+g.position.set(x,0,z);scene.add(g);decor.push(g);}
 for(let i=0;i<26;i++){const z=16-i*15,s=i%2?1:-1;
 immeuble(s*(15+Math.random()*7),z);etal(-s*8.6,z-6);
-if(i%2)palmier(s*8.2,z-11);}
+if(i%2)palmier(s*8.2,z-11);
+if(i%3===0)poteau(-s*7.4,z-3);}
 
-// ===== LE MAGBANA (avant vers -Z, arrière vers la caméra) =====
 function construireMagbana(){
 const b=new THREE.Group();
-boite(2.5,1.15,6.4,0x1a8a34,0,.95,0,b,true);        // bas vert
-boite(2.5,1.25,6.4,0xffc400,0,2.12,0,b,true);       // haut jaune
-boite(2.54,.62,5.6,0x16283a,0,2.35,-.2,b,true);     // vitres
-boite(2.3,.5,.18,0xdddddd,0,.62,3.28,b,true);       // pare-chocs chrome
+boite(2.5,1.15,6.4,0x1a8a34,0,.95,0,b,true);
+boite(2.5,1.25,6.4,0xffc400,0,2.12,0,b,true);
+boite(2.54,.62,5.6,0x16283a,0,2.35,-.2,b,true);
+boite(2.3,.5,.18,0xdddddd,0,.62,3.28,b,true);
 boite(2.3,.5,.18,0xdddddd,0,.62,-3.28,b,true);
 [-2.15,2.15].forEach(z=>[-1.22,1.22].forEach(x=>{
 const r=new THREE.Mesh(new THREE.CylinderGeometry(.52,.52,.34,18),
-new THREE.MeshStandardMaterial({color:0x111111,roughness:1})); // pneu mat (3)
+new THREE.MeshStandardMaterial({color:0x111111,roughness:1}));
 r.rotation.z=Math.PI/2;r.position.set(x,.52,z);r.castShadow=true;b.add(r);
 const j=new THREE.Mesh(new THREE.CylinderGeometry(.26,.26,.36,12),
-new THREE.MeshStandardMaterial({color:0xffffff,roughness:.12,metalness:.95})); // chrome (3)
+new THREE.MeshStandardMaterial({color:0xffffff,roughness:.12,metalness:.95}));
 j.rotation.z=Math.PI/2;j.position.copy(r.position);b.add(j);}));
-// Bandeau arrière lisible
 const c=document.createElement('canvas');c.width=1024;c.height=150;const g=c.getContext('2d');
 g.fillStyle='#fff';g.fillRect(0,0,1024,150);g.fillStyle='#1a8a34';
 g.font='bold 82px Arial';g.textAlign='center';g.fillText('MADINA - HAMDALLAYE',512,102);
 const bandeau=new THREE.Mesh(new THREE.PlaneGeometry(2.4,.36),
 new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
 bandeau.position.set(0,1.62,3.22);b.add(bandeau);
-// Galerie chargée
 boite(2.2,.12,4.6,0x333333,0,2.86,-.2,b,true);
 const sacs=[0xff4444,0x2288ff,0x22bb55,0xffaa00,0xff66aa,0xeeeeee];
 for(let i=0;i<9;i++)boite(.62,.5,.85,sacs[i%6],-0.7+(i%3)*.7,3.18,-1.9+Math.floor(i/3)*1.15,b);
-// Porte ouverte + apprenti accroché, côté gauche
 const porte=boite(.08,1.9,1,0xffc400,-1.55,1.5,1.9,b,true);porte.rotation.y=-.9;
 const ap=new THREE.Group();
 boite(.42,.72,.3,0xcc2222,0,0,0,ap);boite(.2,.85,.24,0x223366,-.12,-.75,0,ap);
 boite(.2,.85,.24,0x223366,.14,-.7,.15,ap);
-boite(.16,.7,.16,0x6b3a1f,.3,.45,-.3,ap).rotation.x=-1.1;
+const bras=boite(.16,.7,.16,0x6b3a1f,.3,.45,-.3,ap);bras.rotation.x=-1.1;
 const tete=new THREE.Mesh(new THREE.SphereGeometry(.24,14,14),
 new THREE.MeshStandardMaterial({color:0x6b3a1f,roughness:.7}));
 tete.position.y=.62;ap.add(tete);ap.position.set(-1.5,1.75,2.35);b.add(ap);
-// Phares + 10. faisceaux volumétriques
 [-0.85,0.85].forEach(x=>{
 const ph=new THREE.Mesh(new THREE.SphereGeometry(.17,12,12),
 new THREE.MeshBasicMaterial({color:0xfff3b0}));ph.position.set(x,1.15,-3.22);b.add(ph);
@@ -177,35 +173,32 @@ depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
 cone.rotation.x=-Math.PI/2;cone.position.set(x,1.05,-7.6);b.add(cone);
 const spot=new THREE.SpotLight(0xffe9a8,1.1,30,.42,.7);
 spot.position.set(x,1.2,-3.2);b.add(spot);spot.target.position.set(x,0,-18);b.add(spot.target);});
-// 4. Occlusion sous le bus
 const ao=new THREE.Mesh(new THREE.PlaneGeometry(3.4,7.6),
 new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.4,depthWrite:false}));
 ao.rotation.x=-Math.PI/2;ao.position.y=.04;b.add(ao);
 return b;}
 const bus=construireMagbana();scene.add(bus);
-// 7. Réflexion planaire : clone miroir sous la route mouillée
 const reflet=construireMagbana();reflet.scale.y=-1;
 reflet.traverse(o=>{if(o.material){o.material=o.material.clone();
 o.material.transparent=true;o.material.opacity=.34;o.castShadow=false;}});
 scene.add(reflet);
 
-// 9. Particules : poussière des roues + feuilles
 function particules(nb,couleur,taille){const geo=new THREE.BufferGeometry();
 const pos=new Float32Array(nb*3);geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 const pts=new THREE.Points(geo,new THREE.PointsMaterial({color:couleur,size:taille,transparent:true,opacity:.6}));
-scene.add(pts);return{pos,geo,nb};}
+scene.add(pts);return{pos:pos,geo:geo,nb:nb};}
 const poussiere=particules(320,0xd98a52,.4),feuilles=particules(160,0x77bb44,.28);
 for(let i=0;i<feuilles.nb;i++){feuilles.pos[i*3]=(Math.random()-.5)*30;
 feuilles.pos[i*3+1]=Math.random()*7;feuilles.pos[i*3+2]=-Math.random()*120;}
 
-// Contrôles : flèches + ZQSD + tactile + souris
 const k={};
 addEventListener('keydown',e=>k[e.key.toLowerCase()]=1);
 addEventListener('keyup',e=>k[e.key.toLowerCase()]=0);
-[['g','q'],['d','d'],['a','z'],['f','s']].forEach(([id,touche])=>{
-const el=document.getElementById(id);
-['pointerdown'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();k[touche]=1;}));
-['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>k[touche]=0));});
+[['g','q'],['d','d'],['a','z'],['f','s']].forEach(function(paire){
+const el=document.getElementById(paire[0]),touche=paire[1];
+el.addEventListener('pointerdown',function(e){e.preventDefault();k[touche]=1;});
+['pointerup','pointerleave','pointercancel'].forEach(function(ev){
+el.addEventListener(ev,function(){k[touche]=0;});});});
 
 let vitesse=0,x=0,angle=0,distance=0;
 const info=document.getElementById('info'),vignette=document.getElementById('vitesse');
@@ -217,14 +210,13 @@ const dir=(k.q||k.arrowleft?-1:0)+(k.d||k.arrowright?1:0);
 x=Math.max(-4.4,Math.min(4.4,x+dir*vitesse*.55));
 angle+=((-dir*.16)-angle)*.12;
 distance+=vitesse;
-// Le monde défile, le bus reste près de l'origine
 decor.forEach(o=>{o.position.z+=vitesse;if(o.position.z>26)o.position.z-=390;});
+traits.forEach(t=>{t.position.z+=vitesse;if(t.position.z>20)t.position.z-=414;});
 bitume.offset.y+=vitesse/10.5;relief.offset.y=bitume.offset.y;rugueux.offset.y=bitume.offset.y;
 bus.position.set(x,Math.abs(Math.sin(distance*2.2))*.035,0);
 bus.rotation.y=angle;bus.rotation.z=dir*-.02;
 reflet.position.copy(bus.position);reflet.rotation.y=angle;
-// Poussière derrière les roues
-for(let i=0;i<poussiere.nb;i++){let y=poussiere.pos[i*3+1];
+for(let i=0;i<poussiere.nb;i++){const y=poussiere.pos[i*3+1];
 if(y<=0||Math.random()<.02&&vitesse>.15){
 poussiere.pos[i*3]=x+(Math.random()<.5?-1.1:1.1);
 poussiere.pos[i*3+1]=.25+Math.random()*.4;poussiere.pos[i*3+2]=3.2;}
@@ -236,7 +228,6 @@ feuilles.pos[i*3+1]-=.015;feuilles.pos[i*3+2]+=vitesse;
 if(feuilles.pos[i*3+1]<0)feuilles.pos[i*3+1]=7;
 if(feuilles.pos[i*3+2]>18)feuilles.pos[i*3+2]=-120;}
 feuilles.geo.attributes.position.needsUpdate=true;
-// Caméra trois-quarts arrière + 11. flou de mouvement (FOV + vignette)
 camera.position.set(x*.72+2.6,3.6,10.5);
 camera.lookAt(x,1.7,-8);
 camera.fov=62+vitesse*22;camera.updateProjectionMatrix();
