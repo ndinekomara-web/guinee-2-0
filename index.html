@@ -327,6 +327,18 @@ trafic.forEach(function(v){carte.beginPath();
 carte.arc(92+v.position.x*3.4,132+v.position.z*.55,5,0,7);carte.fill();});
 renderer.render(scene,camera);}
 boucle();
-addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;
-camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+function redimensionner(){
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);}
+addEventListener('resize',redimensionner);
+addEventListener('orientationchange',function(){
+setTimeout(redimensionner,100);
+setTimeout(redimensionner,400);
+setTimeout(redimensionner,900);});
+setInterval(function(){
+const c=renderer.domElement;
+if(c.clientWidth!==innerWidth||c.clientHeight!==innerHeight)redimensionner();
+},500);
+redimensionner();
 </script></body></html>
