@@ -5,8 +5,17 @@
 <style>
 body{margin:0;overflow:hidden;background:#1a0f2e;font-family:Arial;color:#fff}
 #hud{position:fixed;top:0;left:0;right:0;padding:8px;text-align:center;font-weight:bold;background:rgba(0,0,0,.45);z-index:3}
+#objectif{position:fixed;top:64px;left:0;right:0;text-align:center;z-index:3;
+font-weight:bold;text-shadow:0 2px 6px #000;font-size:18px}
+#carte{position:fixed;top:64px;right:10px;width:92px;height:92px;border-radius:50%;
+border:3px solid rgba(255,255,255,.7);z-index:3;background:rgba(20,40,20,.75)}
+#compteur{position:fixed;right:14px;bottom:104px;width:104px;height:104px;border-radius:50%;
+background:rgba(0,0,0,.55);border:3px solid rgba(255,255,255,.7);z-index:3;text-align:center}
+#kmh{font-size:34px;font-weight:bold;margin-top:22px}
+#compteur small{opacity:.85}
 #ctrl{position:fixed;bottom:12px;left:0;right:0;display:flex;justify-content:space-between;padding:0 14px;z-index:3}
-button{width:72px;height:72px;border:0;border-radius:50%;background:rgba(255,215,0,.85);font-size:28px;font-weight:bold;touch-action:none}
+button{width:72px;height:72px;border:0;border-radius:50%;background:rgba(255,255,255,.28);
+color:#fff;font-size:28px;font-weight:bold;touch-action:none;backdrop-filter:blur(3px)}
 #vitesse{position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;
 background:radial-gradient(transparent 55%,rgba(0,0,0,.55) 100%)}
 canvas{display:block}
@@ -14,6 +23,9 @@ canvas{display:block}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head><body>
 <div id="hud">🇬🇳 MAGBANA 3D · MADINA → HAMDALLAYE<br><span id="info">Flèches / ZQSD / boutons</span></div>
+<div id="objectif"></div>
+<canvas id="carte" width="184" height="184"></canvas>
+<div id="compteur"><div id="kmh">0</div><small>km/h</small></div>
 <div id="vitesse"></div>
 <div id="ctrl">
 <div><button id="g">◀</button> <button id="d">▶</button></div>
@@ -76,10 +88,14 @@ transparent:true,opacity:.82}));
 route.rotation.x=-Math.PI/2;route.position.z=-160;route.receiveShadow=true;scene.add(route);
 const sol=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({color:0x8a5c33,roughness:1}));
 sol.rotation.x=-Math.PI/2;sol.position.y=-.05;sol.receiveShadow=true;scene.add(sol);
-const traits=[];
+const traits=[],bordures=[];
 for(let i=0;i<46;i++){const t=new THREE.Mesh(new THREE.PlaneGeometry(.35,3),
 new THREE.MeshBasicMaterial({color:0xf7ead0}));t.rotation.x=-Math.PI/2;
-t.position.set(0,.02,14-i*9);scene.add(t);traits.push(t);}
+t.position.set(0,.02,14-i*9);scene.add(t);traits.push(t);
+[-6.7,6.7].forEach(function(bx){
+const b=new THREE.Mesh(new THREE.BoxGeometry(.55,.28,4.4),
+new THREE.MeshStandardMaterial({color:i%2?0x222222:0xf2f2f2,roughness:.9}));
+b.position.set(bx,.14,14-i*9);b.castShadow=true;scene.add(b);bordures.push(b);});}
 
 function colline(x,z,r,h){const geo=new THREE.ConeGeometry(r,h,26,5),p=geo.attributes.position;
 for(let i=0;i<p.count;i++){const y=p.getY(i);
@@ -183,6 +199,45 @@ reflet.traverse(o=>{if(o.material){o.material=o.material.clone();
 o.material.transparent=true;o.material.opacity=.34;o.castShadow=false;}});
 scene.add(reflet);
 
+// Trafic : voitures en face et motos lentes
+const trafic=[];
+function voiture(couleur,lane,z,sens){
+const v=new THREE.Group();
+boite(1.9,.75,4.2,couleur,0,.75,0,v,true);
+boite(1.7,.7,2.1,couleur,0,1.4,-.15,v,true);
+boite(1.74,.5,1.9,0x16283a,0,1.45,-.15,v,true);
+[-1.4,1.4].forEach(function(wz){[-0.88,0.88].forEach(function(wx){
+const r=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.3,14),
+new THREE.MeshStandardMaterial({color:0x111111,roughness:1}));
+r.rotation.z=Math.PI/2;r.position.set(wx,.42,wz);v.add(r);});});
+[-0.6,0.6].forEach(function(hx){
+const ph=new THREE.Mesh(new THREE.SphereGeometry(.14,10,10),
+new THREE.MeshBasicMaterial({color:sens>0?0xfff3b0:0xff3333}));
+ph.position.set(hx,.85,sens>0?2.12:-2.12);v.add(ph);});
+v.position.set(lane,0,z);if(sens>0)v.rotation.y=Math.PI;
+v.userData={sens:sens,propre:.22+Math.random()*.15};
+scene.add(v);trafic.push(v);}
+const couleursV=[0xcc2222,0xeeeeee,0x2288ff,0xffaa00,0x888888];
+for(let i=0;i<7;i++){
+if(i%2)voiture(couleursV[i%5],-3.1,-50-i*42,1);
+else voiture(couleursV[i%5],3.1,-80-i*42,-1);}
+
+// Arrêts et passagers
+const arrets=['Madina','Belle Vue','Dixinn','Donka','Hamdallaye','Ratoma','Kipé','Lambanyi'];
+let indexArret=0,passagers=0,argent=0,prochainArret=160;
+const groupeArret=new THREE.Group();scene.add(groupeArret);
+boite(.18,3.4,.18,0x1a8a34,0,1.7,0,groupeArret,true);
+boite(1.7,.7,.12,0xffc400,0,3.2,0,groupeArret,true);
+const gens=[];
+for(let i=0;i<5;i++){const p=new THREE.Group();
+boite(.42,.75,.3,couleursV[i%5],0,1.05,0,p);
+boite(.2,.7,.24,0x2a2a3a,-.12,.35,0,p);boite(.2,.7,.24,0x2a2a3a,.12,.35,0,p);
+const t=new THREE.Mesh(new THREE.SphereGeometry(.23,12,12),
+new THREE.MeshStandardMaterial({color:0x6b3a1f,roughness:.7}));
+t.position.y=1.68;p.add(t);p.position.set(.8+i*.55,0,.4-(i%2)*.7);
+groupeArret.add(p);gens.push(p);}
+groupeArret.position.set(7.6,0,-160);
+
 function particules(nb,couleur,taille){const geo=new THREE.BufferGeometry();
 const pos=new Float32Array(nb*3);geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 const pts=new THREE.Points(geo,new THREE.PointsMaterial({color:couleur,size:taille,transparent:true,opacity:.6}));
@@ -200,11 +255,13 @@ el.addEventListener('pointerdown',function(e){e.preventDefault();k[touche]=1;});
 ['pointerup','pointerleave','pointercancel'].forEach(function(ev){
 el.addEventListener(ev,function(){k[touche]=0;});});});
 
-let vitesse=0,x=0,angle=0,distance=0;
 const info=document.getElementById('info'),vignette=document.getElementById('vitesse');
+const objectif=document.getElementById('objectif'),kmh=document.getElementById('kmh');
+const carte=document.getElementById('carte').getContext('2d');
+let vitesse=0,x=0,angle=0,distance=0,message='',messageJusqua=0;
 function boucle(){requestAnimationFrame(boucle);
 if(k.z||k.arrowup)vitesse=Math.min(vitesse+.012,.85);
-else if(k.s||k.arrowdown)vitesse=Math.max(vitesse-.02,0);
+else if(k.s||k.arrowdown)vitesse=Math.max(vitesse-.025,0);
 else vitesse*=.995;
 const dir=(k.q||k.arrowleft?-1:0)+(k.d||k.arrowright?1:0);
 x=Math.max(-4.4,Math.min(4.4,x+dir*vitesse*.55));
@@ -212,10 +269,37 @@ angle+=((-dir*.16)-angle)*.12;
 distance+=vitesse;
 decor.forEach(o=>{o.position.z+=vitesse;if(o.position.z>26)o.position.z-=390;});
 traits.forEach(t=>{t.position.z+=vitesse;if(t.position.z>20)t.position.z-=414;});
+bordures.forEach(b=>{b.position.z+=vitesse;if(b.position.z>20)b.position.z-=414;});
 bitume.offset.y+=vitesse/10.5;relief.offset.y=bitume.offset.y;rugueux.offset.y=bitume.offset.y;
 bus.position.set(x,Math.abs(Math.sin(distance*2.2))*.035,0);
 bus.rotation.y=angle;bus.rotation.z=dir*-.02;
 reflet.position.copy(bus.position);reflet.rotation.y=angle;
+// Trafic
+trafic.forEach(function(v){
+v.position.z+=vitesse+(v.userData.sens>0?v.userData.propre:-v.userData.propre*.55);
+if(v.position.z>30)v.position.z=-320-Math.random()*60;
+if(Math.abs(v.position.z)<5.4&&Math.abs(v.position.x-x)<2&&vitesse>.08){
+vitesse*=.35;message='💥 Attention, tu as touché une voiture !';
+messageJusqua=distance+40;v.position.z+=8;}});
+// Arrêt passagers
+groupeArret.position.z+=vitesse;
+const reste=prochainArret-distance;
+gens.forEach(function(p,i){p.position.y=Math.abs(Math.sin(distance*3+i))*.08;});
+if(Math.abs(groupeArret.position.z)<7&&x>2.2&&vitesse<.12&&passagers<15){
+const montent=Math.min(5,15-passagers);passagers+=montent;
+argent+=montent*2000;
+message='🧍 '+montent+' passagers montent à '+arrets[indexArret]+' · +'+(montent*2000).toLocaleString()+' GNF';
+messageJusqua=distance+70;
+indexArret=(indexArret+1)%arrets.length;
+prochainArret=distance+190;groupeArret.position.z=-190;
+}else if(groupeArret.position.z>24){
+message='😤 Arrêt '+arrets[indexArret]+' raté ! Ralentis à droite au prochain.';
+messageJusqua=distance+70;
+indexArret=(indexArret+1)%arrets.length;
+prochainArret=distance+190;groupeArret.position.z=-190;}
+objectif.textContent=distance<messageJusqua?message:
+'📍 '+arrets[indexArret]+' · '+Math.max(0,Math.round(reste))+' m · 🧍 '+passagers+'/15';
+// Poussière et feuilles
 for(let i=0;i<poussiere.nb;i++){const y=poussiere.pos[i*3+1];
 if(y<=0||Math.random()<.02&&vitesse>.15){
 poussiere.pos[i*3]=x+(Math.random()<.5?-1.1:1.1);
@@ -228,13 +312,28 @@ feuilles.pos[i*3+1]-=.015;feuilles.pos[i*3+2]+=vitesse;
 if(feuilles.pos[i*3+1]<0)feuilles.pos[i*3+1]=7;
 if(feuilles.pos[i*3+2]>18)feuilles.pos[i*3+2]=-120;}
 feuilles.geo.attributes.position.needsUpdate=true;
-camera.position.set(x*.72+2.6,3.6,10.5);
+// Caméra adaptée portrait / paysage
+const portrait=innerWidth<innerHeight;
+camera.position.set(x*.6+(portrait?1.1:2.6),portrait?4.8:3.6,portrait?15.5:10.5);
 camera.lookAt(x,1.7,-8);
 camera.fov=62+vitesse*22;camera.updateProjectionMatrix();
 vignette.style.opacity=vitesse*.9;
 soleil.position.set(x-45,26,-60);soleil.target.position.set(x,0,-10);
 soleilHalo.lookAt(camera.position);
-info.textContent=Math.round(vitesse*95)+' km/h · '+(distance/50).toFixed(1)+' km · prochain arrêt : Hamdallaye';
+kmh.textContent=Math.round(vitesse*95);
+info.textContent='💰 '+argent.toLocaleString()+' GNF · '+(distance/50).toFixed(1)+' km';
+// Mini-carte
+carte.clearRect(0,0,184,184);
+carte.fillStyle='#3a3a3a';carte.fillRect(72,0,40,184);
+carte.strokeStyle='#f7ead0';carte.setLineDash([10,12]);
+carte.beginPath();carte.moveTo(92,0);carte.lineTo(92,184);carte.stroke();carte.setLineDash([]);
+carte.fillStyle='#ffc400';carte.beginPath();
+carte.arc(92+x*3.4,132,10,0,7);carte.fill();
+carte.fillStyle='#2ecc71';carte.beginPath();
+carte.arc(118,132+groupeArret.position.z*.55,9,0,7);carte.fill();
+carte.fillStyle='#ff4444';
+trafic.forEach(function(v){carte.beginPath();
+carte.arc(92+v.position.x*3.4,132+v.position.z*.55,5,0,7);carte.fill();});
 renderer.render(scene,camera);}
 boucle();
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;
